@@ -22,6 +22,14 @@ const REFERRER_REWARD_COINS = 75;
 const SIGNUP_FREE_COINS = 150;
 const FOLLOW_REWARD_COINS = 5;
 
+function normalizePhone(value) {
+  const raw = String(value || "").trim();
+  if (!/^\+?[\d\s().-]+$/.test(raw)) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) return "";
+  return raw.startsWith("+") ? `+${digits}` : digits;
+}
+
 function randomDigits(len = 6) {
   const numbers = "0123456789";
   let out = "";
@@ -152,8 +160,15 @@ exports.register = async (req, res) => {
       return res.status(400).json({ message: "Name, email, phone, and password are required" });
     }
 
+    const normalizedPhone = normalizePhone(phone);
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        message: "Enter a valid phone number with country code, such as +1 202 555 0123",
+      });
+    }
+
     // CHECK EXISTING PHONE
-    const existingPhone = await User.findOne({ phone: phone.trim() });
+    const existingPhone = await User.findOne({ phone: normalizedPhone });
     const existingEmail = await User.findOne({ email: email.trim() });
 
     if (existingPhone) {
@@ -179,7 +194,7 @@ exports.register = async (req, res) => {
     const user = await User.create({
       name: name.trim(),
       email: email.trim(),
-      phone: phone.trim(),
+      phone: normalizedPhone,
       password: String(password),
       referredBy: referrer?._id || null,
       walletBalance: SIGNUP_FREE_COINS,
@@ -246,7 +261,11 @@ exports.login = async (req, res) => {
         email: { $regex: `^${escaped}$`, $options: "i" },
       }).select("+password");
     } else {
-      user = await User.findOne({ phone: identifier }).select("+password");
+      const normalizedPhone = normalizePhone(identifier);
+      const phones = normalizedPhone && normalizedPhone !== identifier
+        ? [identifier, normalizedPhone]
+        : [identifier];
+      user = await User.findOne({ phone: { $in: phones } }).select("+password");
     }
     if (!user) {
       return res.status(401).json({ message: "Invalid email, mobile number, or password" });
