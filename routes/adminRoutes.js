@@ -29,6 +29,7 @@ router.put("/income-settings", adminDataController.updateIncomeSettings);
 router.get("/request-counts", adminDataController.requestCounts);
 router.get("/users", adminDataController.listAllUsers);
 router.post("/income-adjust", adminDataController.adjustUserIncome);
+router.post("/investment-topup", adminDataController.topupUserInvestment);
 router.get("/team/upline", adminDataController.getUpline);
 router.get("/team/downline", adminDataController.getDownline);
 router.post("/users/:id/session", adminDataController.loginAsUser);

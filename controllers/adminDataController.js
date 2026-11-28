@@ -15,6 +15,7 @@ const Withdrawal = require("../models/Withdrawal");
 const { roiToRoiMatch, crownForInvestment } = require("../helper/rules");
 const { getIncomeSettings, saveIncomeSettings } = require("../helper/incomeSettings");
 const { issueUserLogin } = require("./authController");
+const { topupInvestment } = require("../services/investmentService");
 
 exports.dashboardSummary = async (req, res) => {
   try {
@@ -275,6 +276,37 @@ exports.adjustUserIncome = async (req, res) => {
         totalEarning: user.totalEarning,
         totalWithdraw: withdrawn,
         remaining: Math.round((user.totalEarning - withdrawn) * 100) / 100,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+exports.topupUserInvestment = async (req, res) => {
+  try {
+    const found = await findTeamUser(req.body.userId || req.body.id);
+    if (!found) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const result = await topupInvestment(found._id, req.body.amount);
+    if (!result.success) {
+      return res.status(400).json({ message: result.message });
+    }
+
+    const user = await User.findById(found._id).select("name referralCode");
+    return res.json({
+      message: `Added $${result.added}. Investment is now $${result.total}. Daily income stays on $${result.earningNow} until after 12:00 PM on ${result.earningUntil}, then it uses $${result.total}.`,
+      previous: result.previous,
+      added: result.added,
+      total: result.total,
+      earningNow: result.earningNow,
+      earningUntil: result.earningUntil,
+      user: {
+        _id: user?._id,
+        name: user?.name || "",
+        referralCode: user?.referralCode || "",
       },
     });
   } catch (error) {

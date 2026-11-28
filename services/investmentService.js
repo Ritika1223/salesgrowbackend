@@ -19,6 +19,35 @@ function dayKey(date) {
   return new Date(date).toISOString().slice(0, 10);
 }
 
+function istDayKey(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function nextIncomeDayKey(date = new Date()) {
+  const [year, month, day] = istDayKey(date).split("-").map(Number);
+  const cursor = new Date(Date.UTC(year, month - 1, day + 1));
+  for (let i = 0; i < 7; i += 1) {
+    const weekday = cursor.getUTCDay();
+    if (weekday >= 1 && weekday <= 6) return cursor.toISOString().slice(0, 10);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return cursor.toISOString().slice(0, 10);
+}
+
+function earningBase(row, now = new Date()) {
+  const today = istDayKey(now);
+  const held = Number(row.roiBase);
+  if (row.roiBaseUntil && today < row.roiBaseUntil && Number.isFinite(held)) {
+    return held;
+  }
+  return Number(row.amount);
+}
+
 function monthKey(date) {
   return dayKey(date).slice(0, 7);
 }
@@ -136,6 +165,65 @@ async function acceptInvestment(userId, amount, requestId) {
   return { success: true, investment };
 }
 
+async function topupInvestment(userId, amount) {
+  const add = roundMoney(amount);
+  if (!Number.isFinite(add) || add <= 0) {
+    return { success: false, message: "Enter an amount greater than 0" };
+  }
+
+  const user = await User.findById(userId);
+  if (!user) return { success: false, message: "User not found" };
+
+  const investment = await Investment.findOne({
+    userId,
+    status: "active",
+    endsAt: { $gt: new Date() },
+  });
+  if (!investment) {
+    return { success: false, message: "This user has no active investment" };
+  }
+
+  const previous = roundMoney(investment.amount);
+  const today = istDayKey(new Date());
+  const currentEarning = roundMoney(earningBase(investment, new Date()));
+  const total = roundMoney(previous + add);
+  const effectiveOn = nextIncomeDayKey(new Date());
+
+  if (!investment.roiBaseUntil || today >= investment.roiBaseUntil) {
+    investment.roiBase = currentEarning;
+    investment.roiBaseUntil = effectiveOn;
+  }
+
+  investment.amount = total;
+  investment.principal = roundMoney(Number(investment.principal || previous) + add);
+  await investment.save();
+
+  user.teamBusiness = roundMoney(Number(user.teamBusiness || 0) + add);
+  user.isActive = true;
+  if (!user.plan) user.plan = "INVEST";
+  await user.save();
+
+  const seen = new Set([String(user._id)]);
+  let sponsorId = user.referredBy;
+  while (sponsorId && !seen.has(String(sponsorId))) {
+    seen.add(String(sponsorId));
+    const sponsor = await User.findById(sponsorId).select("referredBy teamBusiness");
+    if (!sponsor) break;
+    sponsor.teamBusiness = roundMoney(Number(sponsor.teamBusiness || 0) + add);
+    await sponsor.save();
+    sponsorId = sponsor.referredBy;
+  }
+
+  return {
+    success: true,
+    previous,
+    added: add,
+    total,
+    earningNow: roundMoney(investment.roiBase),
+    earningUntil: investment.roiBaseUntil,
+  };
+}
+
 async function payTeamOnRoi(investorId, roi, investmentId, key, date, teamLevels) {
   const investor = await User.findById(investorId).select("referredBy");
   let sponsorId = investor?.referredBy;
@@ -171,7 +259,7 @@ async function payDailyRoi(row, now) {
   if (row.startedAt && isSameLocalDay(row.startedAt, now)) return;
   const settings = await getIncomeSettings();
   const roiPercent = Number(settings.roiPercent);
-  const roi = roundMoney((Number(row.amount) * roiPercent) / 100);
+  const roi = roundMoney((earningBase(row, now) * roiPercent) / 100);
   const credit = await creditCapped(row.userId, {
     amount: roi,
     type: "SELF_INCOME",
@@ -209,6 +297,10 @@ async function runDailyInvestmentIncome(now = new Date()) {
   const rows = await Investment.find({ status: "active", endsAt: { $gt: now } });
 
   for (const row of rows) {
+    if (row.roiBaseUntil && istDayKey(now) >= row.roiBaseUntil) {
+      row.roiBase = null;
+      row.roiBaseUntil = "";
+    }
     if (row.lastRoiOn !== key) {
       await payDailyRoi(row, now);
     }
@@ -239,4 +331,4 @@ async function runDailyInvestmentIncome(now = new Date()) {
   return { success: true };
 }
 
-module.exports = { acceptInvestment, runDailyInvestmentIncome };
+module.exports = { acceptInvestment, topupInvestment, runDailyInvestmentIncome };
