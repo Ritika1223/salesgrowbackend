@@ -1,9 +1,10 @@
 const PlanRequest = require("../models/PlanRequest");
 const User = require("../models/User");
+const Investment = require("../models/Investment");
 const mailer = require("../helper/mailer");
 const { PLANS, investmentAmountError } = require("../helper/rules");
 const { activatePlanPurchase } = require("./packageController");
-const { acceptInvestment } = require("../services/investmentService");
+const { acceptInvestment, topupInvestment } = require("../services/investmentService");
 const { passwordMatches } = require("./authController");
 
 function tokenUserId(req) {
@@ -33,22 +34,21 @@ exports.createPlanRequest = async (req, res) => {
       return res.status(400).json({ message: "Wrong transaction password" });
     }
 
-    if (user.isActive) {
-      return res.status(400).json({
-        message: "You already have an active plan.",
-        isActive: true,
-        plan: user.plan,
-      });
-    }
-
     const pending = await PlanRequest.findOne({ userId, status: "pending" });
     if (pending) {
       return res.status(409).json({
         message:
-          "Your plan request is already pending. Admin typically confirms within 20 minutes.",
+          "Your request is already pending. Admin typically confirms within 20 minutes.",
         data: pending,
       });
     }
+
+    const activeInvestment = await Investment.findOne({
+      userId,
+      status: "active",
+      endsAt: { $gt: new Date() },
+    }).select("amount");
+    const isTopup = Boolean(activeInvestment);
 
     const planName = String(req.body.planName || "INVEST").trim().toUpperCase();
     const plan = PLANS[planName];
@@ -98,6 +98,7 @@ exports.createPlanRequest = async (req, res) => {
       upiId,
       attachment: req.file ? `/uploads/${req.file.filename}` : "",
       status: "pending",
+      kind: isInvestment && isTopup ? "topup" : "invest",
     });
 
     await Promise.allSettled([
@@ -106,8 +107,11 @@ exports.createPlanRequest = async (req, res) => {
     ]);
 
     return res.status(201).json({
-      message:
-        "Admin will contact you as soon as possible.",
+      message: isInvestment && isTopup
+        ? "Top-up request sent. After admin confirms payment, your investment increases. Daily income on the new total starts after 12:00 PM on the next income day."
+        : "Admin will contact you as soon as possible.",
+      kind: isInvestment && isTopup ? "topup" : "invest",
+      currentAmount: Number(activeInvestment?.amount || 0),
       data: request,
     });
   } catch (err) {
@@ -172,8 +176,22 @@ exports.updatePlanRequestStatus = async (req, res) => {
       });
     }
 
+    let approvedAsTopup = false;
     if (status === "approved") {
-      if (request.planName === "INVEST") {
+      const activeInvestment = await Investment.findOne({
+        userId: request.userId,
+        status: "active",
+        endsAt: { $gt: new Date() },
+      }).select("_id");
+      approvedAsTopup = request.planName === "INVEST" && Boolean(activeInvestment);
+      if (approvedAsTopup) {
+        const topped = await topupInvestment(request.userId, request.amount, { creditCoins: true });
+        if (!topped.success) {
+          return res.status(400).json({
+            message: topped.message || "Could not top up investment",
+          });
+        }
+      } else if (request.planName === "INVEST") {
         const activated = await acceptInvestment(request.userId, request.amount, request._id);
         if (!activated.success) {
           return res.status(400).json({
@@ -217,7 +235,9 @@ exports.updatePlanRequestStatus = async (req, res) => {
     return res.json({
       message:
         status === "approved"
-          ? "Investment accepted. Wallet income has been credited."
+          ? approvedAsTopup
+            ? "Investment top-up accepted. Daily income uses the new total after 12:00 PM on the next income day."
+            : "Investment accepted. Wallet income has been credited."
           : "Request rejected. User has been emailed.",
       data: populated,
     });

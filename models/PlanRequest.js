@@ -51,6 +51,11 @@ const PlanRequestSchema = new mongoose.Schema(
       enum: ["pending", "approved", "rejected"],
       default: "pending",
     },
+    kind: {
+      type: String,
+      enum: ["invest", "topup"],
+      default: "invest",
+    },
     adminNote: {
       type: String,
       default: "",

@@ -165,7 +165,7 @@ async function acceptInvestment(userId, amount, requestId) {
   return { success: true, investment };
 }
 
-async function topupInvestment(userId, amount) {
+async function topupInvestment(userId, amount, options = {}) {
   const add = roundMoney(amount);
   if (!Number.isFinite(add) || add <= 0) {
     return { success: false, message: "Enter an amount greater than 0" };
@@ -212,6 +212,19 @@ async function topupInvestment(userId, amount) {
     sponsor.teamBusiness = roundMoney(Number(sponsor.teamBusiness || 0) + add);
     await sponsor.save();
     sponsorId = sponsor.referredBy;
+  }
+
+  if (options.creditCoins) {
+    const coins = coinsForUsdt(add);
+    if (coins > 0) {
+      await creditWallet(userId, {
+        amount: coins,
+        type: "BUY_COIN",
+        direction: "credit",
+        description: `Fund top-up $${add} → ${coins} coins`,
+        transactionId: `${investment._id}-TOPUP-COINS-${Date.now()}`,
+      });
+    }
   }
 
   return {
