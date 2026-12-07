@@ -47,6 +47,11 @@ exports.createWithdrawal = async (req, res) => {
     if (!Number.isFinite(amount) || amount < INVESTMENT.minWithdraw) {
       return res.status(400).json({ message: `Minimum withdrawal is $${INVESTMENT.minWithdraw}` });
     }
+    if (toCents(amount) % toCents(INVESTMENT.withdrawStep) !== 0) {
+      return res.status(400).json({
+        message: `Withdrawal must be a multiple of $${INVESTMENT.withdrawStep}`,
+      });
+    }
     if (!upiId) return res.status(400).json({ message: "UPI ID is required" });
 
     const user = await User.findById(userId).select("+password +transactionPassword walletBalance totalEarning totalWithdraw roiStopped withdrawStopped");

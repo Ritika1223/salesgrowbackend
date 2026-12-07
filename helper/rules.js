@@ -51,6 +51,7 @@ const INVESTMENT = {
   roiDays: "Monday to Saturday",
   dailyCap: 100000,
   minWithdraw: 5,
+  withdrawStep: 5,
   withdrawDeductionPercent: 10,
   withdrawCreditHours: 24,
 };
