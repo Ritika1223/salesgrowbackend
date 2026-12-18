@@ -71,7 +71,7 @@ module.exports = [
   "Imran Ahmad",
   "Ankit Srivastav",
   "Suhail Saifi",
-  "Saravan",
+  "Shrawan",
   "Nelash Kumar",
   "Prince Rawat",
   "Naditiya Singh",

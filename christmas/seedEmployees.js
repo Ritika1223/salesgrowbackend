@@ -1,5 +1,6 @@
 const EMPLOYEES = require("./employeeList");
 const ChristmasEmployee = require("./models/ChristmasEmployee");
+const ChristmasDraw = require("./models/ChristmasDraw");
 
 function cleanName(value) {
   return String(value || "").trim().replace(/\s+/g, " ");
@@ -25,18 +26,21 @@ async function ensureEmployees() {
       continue;
     }
 
-    if (!existing.assigned && existing.name !== name) {
+    if (existing.name !== name) {
       existing.name = name;
       await existing.save();
+      await ChristmasDraw.updateMany({ employeeId: existing._id }, { $set: { gifteeName: name } });
     }
   }
 
-  if (keys.length) {
-    await ChristmasEmployee.deleteMany({
-      assigned: false,
-      nameKey: { $nin: keys },
-    });
-  }
+  if (!keys.length) return;
+
+  const removed = await ChristmasEmployee.find({ nameKey: { $nin: keys } }).select("_id").lean();
+  const removedIds = removed.map((row) => row._id);
+  if (!removedIds.length) return;
+
+  await ChristmasDraw.deleteMany({ employeeId: { $in: removedIds } });
+  await ChristmasEmployee.deleteMany({ _id: { $in: removedIds } });
 }
 
 module.exports = { ensureEmployees, cleanName };
