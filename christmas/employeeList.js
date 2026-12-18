@@ -76,5 +76,5 @@ module.exports = [
   "Prince Rawat",
   "Naditiya Singh",
   "Ashish Punjabi",
-  
-];
+  "Daksh Chaudhary",
+  ];
