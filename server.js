@@ -12,6 +12,7 @@ const packageRoutes = require("./routes/packageRoutes");
 const activityRoutes = require("./routes/activityRoute");
 const adminRoutes = require("./routes/adminRoutes")
 const projectPdfRoutes = require("./routes/projectPdfRoutes");
+const christmasRoutes = require("./christmas/routes/christmasRoutes");
 const {startCron} = require("./cron/poolCron");
 const { endIdleHostLives } = require("./controllers/liveController");
 const { trimAllPrivateThreads } = require("./controllers/chatController");
@@ -23,6 +24,7 @@ app.use("/api/plans", packageRoutes);
 app.use("/api/", activityRoutes);
 app.use("/api/project-pdfs", projectPdfRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/christmas", christmasRoutes);
 
 startCron();
 
