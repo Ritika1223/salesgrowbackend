@@ -30,6 +30,18 @@ function publicDraw(draw, alreadyDrawn) {
   };
 }
 
+exports.employees = async (req, res) => {
+  try {
+    await ensureEmployees();
+    const rows = await ChristmasEmployee.find().select("name").sort({ name: 1 }).lean();
+    return res.json({
+      data: rows.map((row) => row.name),
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
 exports.list = async (req, res) => {
   try {
     const rows = await ChristmasDraw.find().sort({ createdAt: -1 }).lean();
