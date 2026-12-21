@@ -37,10 +37,35 @@ async function ensureEmployees() {
 
   const removed = await ChristmasEmployee.find({ nameKey: { $nin: keys } }).select("_id").lean();
   const removedIds = removed.map((row) => row._id);
-  if (!removedIds.length) return;
+  if (removedIds.length) {
+    await ChristmasDraw.deleteMany({ employeeId: { $in: removedIds } });
+    await ChristmasEmployee.deleteMany({ _id: { $in: removedIds } });
+  }
 
-  await ChristmasDraw.deleteMany({ employeeId: { $in: removedIds } });
-  await ChristmasEmployee.deleteMany({ _id: { $in: removedIds } });
+  await repairAssignments();
+}
+
+async function repairAssignments() {
+  const draws = await ChristmasDraw.find().select("employeeId").lean();
+  const usedIds = draws.map((row) => row.employeeId);
+
+  if (usedIds.length) {
+    await ChristmasEmployee.updateMany(
+      { _id: { $in: usedIds }, assigned: { $ne: true } },
+      { $set: { assigned: true } }
+    );
+  }
+
+  // A draw locks the name before the pair is saved. Wait briefly so that
+  // in-flight draw is not put back into the hat.
+  const staleBefore = new Date(Date.now() - 20000);
+  const unused = {
+    assigned: true,
+    updatedAt: { $lte: staleBefore },
+  };
+  if (usedIds.length) unused._id = { $nin: usedIds };
+
+  await ChristmasEmployee.updateMany(unused, { $set: { assigned: false } });
 }
 
 module.exports = { ensureEmployees, cleanName };
