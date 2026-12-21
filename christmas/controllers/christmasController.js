@@ -116,6 +116,7 @@ exports.draw = async (req, res) => {
       assigned: false,
       nameKey: { $nin: [...HELD_NAME_KEYS, participantKey] },
     });
+    
     const randomMatch =
       openBesidesHeld > 0
         ? { assigned: false, nameKey: { $nin: [...new Set([...HELD_NAME_KEYS, participantKey])] } }
